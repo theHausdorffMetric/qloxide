@@ -155,6 +155,81 @@ impl SmileSlice {
         })
     }
 
+    /// Extract the slice for `underlying` from a tier-1 sidecar day using
+    /// the venue's **published vols** instead of its rounded premiums:
+    /// every kept strike is priced with Black76 at `published_vol` on the
+    /// chain's own forward and clock, no implied-vol solve anywhere.
+    ///
+    /// ICE publishes the vol as a float with four decimals of a percent
+    /// (e.g. 33.7535 %), shared by the call and the put of a strike, while
+    /// the premiums are rounded to the tick. The tick rounding is what
+    /// turns a Breeden–Litzenberger density into a comb (noise floor
+    /// √6ε/ΔK² against a peak density of ~0.03 at ΔK = 0.25); the vol
+    /// floats carry the venue's smooth smile. The regime difference to
+    /// [`SmileSlice::from_quotes`] is the same one as to the Grid: this is
+    /// the venue's curve, not the raw settles.
+    ///
+    /// Calls and puts of one strike share the vol, so a strike appears
+    /// once. Rows are kept in the chain's own disposition (only `Kept`).
+    pub fn from_published_vols(day: &QuoteDay, underlying: &str) -> Result<SmileSlice> {
+        let chain = day.chains.get(underlying).ok_or_else(|| {
+            Error::Market(format!(
+                "'{underlying}': no quote chain in the sidecar day {}",
+                day.valuation_date
+            ))
+        })?;
+        let (t, f) = (chain.conventions.t, chain.conventions.f);
+        if t <= 0.0 {
+            return Err(Error::Market(format!(
+                "'{underlying}': expired chain (t = {t})"
+            )));
+        }
+        let mut rows: Vec<(f64, f64)> = Vec::new(); // (strike, vol)
+        for q in &chain.quotes {
+            if q.disposition != Disposition::Kept {
+                continue;
+            }
+            if !(q.published_vol.is_finite() && q.published_vol > 0.0) {
+                continue;
+            }
+            match rows.iter_mut().find(|(k, _)| *k == q.strike) {
+                // Call and put share ICE's vol; if a sidecar ever carried
+                // two values, keep the smaller absolute-delta leg's later.
+                Some(_) => {}
+                None => rows.push((q.strike, q.published_vol)),
+            }
+        }
+        rows.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+        if rows.is_empty() {
+            return Err(Error::Market(format!(
+                "'{underlying}': no kept quotes with a published vol on {}",
+                day.valuation_date
+            )));
+        }
+        let mut calls = Vec::with_capacity(rows.len());
+        for (k, sigma) in &rows {
+            calls.push(black76_price(
+                Black76Params {
+                    f,
+                    k: *k,
+                    t,
+                    r: 0.0,
+                    sigma: *sigma,
+                },
+                PutOrCall::Call,
+            )?);
+        }
+        Ok(SmileSlice {
+            underlying: underlying.to_string(),
+            valuation_date: day.valuation_date.to_string(),
+            f,
+            t,
+            strikes: rows.iter().map(|r| r.0).collect(),
+            vols: rows.iter().map(|r| r.1).collect(),
+            calls,
+        })
+    }
+
     /// Vol at the node nearest the money (log-moneyness 0).
     pub fn atm_vol(&self) -> f64 {
         let mut best = (f64::MAX, 0.0);
@@ -232,4 +307,116 @@ fn sibling_vols_path(path: &std::path::Path) -> Option<std::path::PathBuf> {
 fn sibling_file(path: &std::path::Path, name: &str) -> Option<std::path::PathBuf> {
     let file = path.file_name()?.to_str()?;
     (file == "market.json").then(|| path.with_file_name(name))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use qloxide::market_data::quotes::{Quote, QuoteChain, QuoteConventions};
+
+    use super::*;
+
+    /// A flat-vol sidecar day: call and put per strike, ICE-style shared
+    /// vol, premiums rounded to the tick like the venue does.
+    fn flat_day(sigma: f64, tick: f64) -> QuoteDay {
+        let (f, t) = (80.0, 0.5);
+        let mut quotes = Vec::new();
+        for i in 0..21 {
+            let k = 60.0 + 2.0 * i as f64;
+            for side in [PutOrCall::Call, PutOrCall::Put] {
+                let exact = black76_price(
+                    Black76Params {
+                        f,
+                        k,
+                        t,
+                        r: 0.0,
+                        sigma,
+                    },
+                    side,
+                )
+                .unwrap();
+                quotes.push(Quote {
+                    strike: k,
+                    side,
+                    premium: (exact / tick).round() * tick,
+                    published_vol: sigma,
+                    delta: 0.5,
+                    disposition: Disposition::Kept,
+                });
+            }
+        }
+        // One dropped row must not appear.
+        quotes.push(Quote {
+            strike: 100.0,
+            side: PutOrCall::Call,
+            premium: 0.01,
+            published_vol: sigma,
+            delta: 0.01,
+            disposition: Disposition::Dropped {
+                reason: "test".into(),
+            },
+        });
+        let mut chains = BTreeMap::new();
+        chains.insert(
+            "X".to_string(),
+            QuoteChain {
+                conventions: QuoteConventions { t, f, r: 0.0 },
+                quotes,
+            },
+        );
+        QuoteDay {
+            valuation_date: "2026-01-02".parse().unwrap(),
+            chains,
+        }
+    }
+
+    #[test]
+    fn test_published_vols_price_exactly_and_dedupe_strikes() {
+        let day = flat_day(0.30, 0.01);
+        let s = SmileSlice::from_published_vols(&day, "X").unwrap();
+        assert_eq!(
+            s.strikes.len(),
+            21,
+            "one row per strike, dropped row excluded"
+        );
+        assert!(s.strikes.windows(2).all(|w| w[0] < w[1]));
+        assert!(s.vols.iter().all(|&v| v == 0.30));
+        // Calls are the analytic Black76 prices at the published vol —
+        // no tick rounding anywhere.
+        for (k, c) in s.strikes.iter().zip(&s.calls) {
+            let exact = black76_price(
+                Black76Params {
+                    f: 80.0,
+                    k: *k,
+                    t: 0.5,
+                    r: 0.0,
+                    sigma: 0.30,
+                },
+                PutOrCall::Call,
+            )
+            .unwrap();
+            assert!((c - exact).abs() < 1e-12, "{k}: {c} vs {exact}");
+        }
+        // The premium-based slice of the same day carries the rounding:
+        // one row per leg (puts parity-flipped), each within half a tick
+        // of the exact call, and not all exact.
+        let q = SmileSlice::from_quotes(&day, "X").unwrap();
+        assert_eq!(q.strikes.len(), 42);
+        let mut max_dev: f64 = 0.0;
+        for (k, c) in q.strikes.iter().zip(&q.calls) {
+            let i = s.strikes.iter().position(|x| x == k).unwrap();
+            max_dev = max_dev.max((c - s.calls[i]).abs());
+        }
+        assert!(max_dev > 1e-4 && max_dev <= 0.005 + 1e-9, "{max_dev}");
+    }
+
+    #[test]
+    fn test_published_vols_rejects_unknown_chain_and_expired() {
+        let day = flat_day(0.30, 0.01);
+        assert!(SmileSlice::from_published_vols(&day, "Y").is_err());
+        let mut expired = day.clone();
+        expired.chains.get_mut("X").unwrap().conventions.t = 0.0;
+        assert!(SmileSlice::from_published_vols(&expired, "X").is_err());
+    }
 }
