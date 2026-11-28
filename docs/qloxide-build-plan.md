@@ -4,7 +4,7 @@
 
 ## Context
 
-Build `qloxide` (`/home/dan/dev/ql/qloxide/`) from scratch, one type at a time, simplest to most complex. Each step adds a small cohesive group of types, compiles, tests JSON roundtrip, and pauses for discussion before proceeding. Reference implementation at `/home/dan/dev/ql/QuantMath-test-rs/`.
+Build `qloxide` (`~/src/qloxide/`) from scratch, one type at a time, simplest to most complex. Each step adds a small cohesive group of types, compiles, tests JSON roundtrip, and pauses for discussion before proceeding. Reference implementation at `~/src/QuantMath-test-rs/`.
 
 **Confirmed decisions:** jiff newtype for Date, `thiserror` errors, closed enums, serde derive, Rust 2024 edition. Currency ownership starts as String, discussed at Step 6.
 
