@@ -73,7 +73,7 @@ impl Date {
     pub fn as_of_midnight(&self) -> Timestamp {
         let dt = self.0.at(0, 0, 0, 0);
         let zoned = dt
-            .to_zoned(jiff::tz::TimeZone::UTC)
+            .to_zoned_datetime(jiff::tz::TimeZone::UTC)
             .expect("midnight UTC is always unambiguous");
         Timestamp(zoned.timestamp())
     }
@@ -259,7 +259,7 @@ impl Timestamp {
 
     /// Extract the calendar date (UTC).
     pub fn date(&self) -> Date {
-        Date(self.0.to_zoned(jiff::tz::TimeZone::UTC).date())
+        Date(self.0.to_zoned_datetime(jiff::tz::TimeZone::UTC).date())
     }
 }
 
@@ -290,28 +290,28 @@ impl<'de> Deserialize<'de> for Timestamp {
     }
 }
 
-/// Zoned datetime newtype wrapping `jiff::Zoned`.
+/// Zoned datetime newtype wrapping `jiff::ZonedDateTime`.
 ///
 /// Used for settlement times, observation times — anywhere a datetime
 /// tied to a specific timezone is needed.
 #[derive(Clone, Debug)]
-pub struct Zoned(jiff::Zoned);
+pub struct Zoned(jiff::ZonedDateTime);
 
 impl Zoned {
     /// Create from a jiff Zoned.
-    pub fn from_jiff(z: jiff::Zoned) -> Zoned {
+    pub fn from_jiff(z: jiff::ZonedDateTime) -> Zoned {
         Zoned(z)
     }
 
     /// Parse from a string like "2025-06-14T19:30:00[Europe/London]".
     pub fn parse(s: &str) -> core::Result<Zoned> {
-        s.parse::<jiff::Zoned>()
+        s.parse::<jiff::ZonedDateTime>()
             .map(Zoned)
             .map_err(|e| core::Error::Date(e.to_string()))
     }
 
     /// The underlying jiff Zoned.
-    pub fn inner(&self) -> &jiff::Zoned {
+    pub fn inner(&self) -> &jiff::ZonedDateTime {
         &self.0
     }
 
@@ -346,7 +346,7 @@ impl Serialize for Zoned {
 impl<'de> Deserialize<'de> for Zoned {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let s = String::deserialize(deserializer)?;
-        s.parse::<jiff::Zoned>()
+        s.parse::<jiff::ZonedDateTime>()
             .map(Zoned)
             .map_err(serde::de::Error::custom)
     }

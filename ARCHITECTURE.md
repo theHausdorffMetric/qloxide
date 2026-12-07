@@ -67,7 +67,7 @@ QuantMath uses only `Date(i32)` (Truncated Julian integer) with a bare `TimeOfDa
 |------|-------|---------|---------|
 | `Date` | `jiff::civil::Date` | Calendar math, holidays, year fractions, curve pillars | 2025-06-14 |
 | `Timestamp` | `jiff::Timestamp` | Trade execution time, event logging (absolute UTC instant) | 2025-06-14T14:32:07Z |
-| `Zoned` | `jiff::Zoned` | Settlement times, observation times (datetime + timezone) | 2025-06-14T19:30 Europe/London |
+| `Zoned` | `jiff::ZonedDateTime` | Settlement times, observation times (datetime + timezone) | 2025-06-14T19:30 Europe/London |
 | `Time` | `jiff::civil::Time` | Settlement session time of day, minute precision (added later) | 19:30 |
 
 ### 2.3 Reasoning

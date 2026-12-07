@@ -90,7 +90,7 @@ impl Settlement {
             core::Error::Instrument(format!("invalid timezone '{}': {}", self.timezone, e))
         })?;
         let dt = date.inner().at(self.time.hour(), self.time.minute(), 0, 0);
-        let zoned = dt.to_zoned(tz).map_err(|e| {
+        let zoned = dt.to_zoned_datetime(tz).map_err(|e| {
             core::Error::Instrument(format!(
                 "cannot resolve {} {} in {}: {}",
                 date, self.time, self.timezone, e

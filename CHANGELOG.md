@@ -7,6 +7,14 @@ the minor version).
 
 ## [Unreleased]
 
+### Changed
+- **jiff 1.1** instead of 0.2. Breaking where jiff shows through the
+  newtypes: `Date::inner`, `Time::inner`, `Timestamp::inner` / `from_jiff`
+  and `Zoned::inner` / `from_jiff` / `timezone` now take and return jiff 1
+  types; `Zoned` wraps `jiff::ZonedDateTime` (jiff 1 renamed `Zoned`). The
+  qloxide type names, their methods, `Display`/`FromStr` and the on-disk JSON
+  are unchanged.
+
 ## [0.6.0] — 2026-09-13
 
 Settlement-index groundwork, cash as an instrument, and the move to GitHub.
