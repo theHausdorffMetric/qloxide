@@ -7,6 +7,15 @@ the minor version).
 
 ## [Unreleased]
 
+## [0.7.0] — 2026-12-07
+
+jiff 1. Pre-1.0: the jiff types visible through the newtypes change, hence
+the minor bump; qloxide's own API, CLI output and on-disk JSON are
+unchanged (book report and the example-public JSON byte-identical to 0.6.0).
+
+### Added
+- `impl From<jiff::civil::Date> for Date`, the inverse of `Date::inner`.
+
 ### Changed
 - **jiff 1.1** instead of 0.2. Breaking where jiff shows through the
   newtypes: `Date::inner`, `Time::inner`, `Timestamp::inner` / `from_jiff`

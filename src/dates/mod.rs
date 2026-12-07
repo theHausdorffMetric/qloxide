@@ -85,6 +85,13 @@ impl fmt::Display for Date {
     }
 }
 
+/// The inverse of [`Date::inner`]: every jiff date is a valid `Date`.
+impl From<jiff::civil::Date> for Date {
+    fn from(d: jiff::civil::Date) -> Date {
+        Date(d)
+    }
+}
+
 impl fmt::Debug for Date {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "Date({})", self.0)
@@ -355,6 +362,14 @@ impl<'de> Deserialize<'de> for Zoned {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn date_from_jiff_is_the_inverse_of_inner() {
+        let j = jiff::civil::date(2026, 12, 7);
+        let d = Date::from(j);
+        assert_eq!(d, Date::new(2026, 12, 7));
+        assert_eq!(d.inner(), j);
+    }
 
     #[test]
     fn date_new() {
