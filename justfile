@@ -9,8 +9,13 @@ default:
 
 # ── quality gate ─────────────────────────────────────────────────────
 
-# Everything CI will run: tests, clippy, formatting, supply chain
-ci: test lint fmt-check deny pkg-check
+# The gate, same steps as CI: formatting, clippy, build, tests, docs, supply chain, package contents
+check: fmt-check lint build test doc deny pkg-check
+
+alias ci := check
+
+build:
+    cargo build --workspace --all-targets
 
 test:
     cargo test --workspace
@@ -21,7 +26,11 @@ lint:
     cargo clippy --workspace --all-targets --all-features -- -D warnings
 
 fmt-check:
-    cargo fmt --check
+    cargo fmt --all --check
+
+# API docs, warnings denied
+doc:
+    RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 
 # RUSTSEC advisories, license allowlist, duplicate versions, sources
 deny:
